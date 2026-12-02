@@ -8,6 +8,8 @@ import { syncMicrosoftAccount, messageStatement } from '../src/features/microsof
 import { graphMetadata, MicrosoftGraphClient } from '../src/features/microsoft/microsoft-graph'
 import { microsoftAccountForSync } from '../src/features/microsoft/microsoft-store'
 import { microsoftAccessToken } from '../src/features/microsoft/microsoft-token-manager'
+import { MICROSOFT_GRAPH_MIGRATION } from '../src/platform/d1/schema-migration-microsoft-graph'
+import { ensureSchema } from '../src/platform/d1/schema'
 
 const user = { id: 'graph-owner', email: 'graph@example.com', role: 'super_admin' } as SessionUser
 const now = Math.floor(Date.now() / 1000)
@@ -18,13 +20,15 @@ const mime = ['From: Sender <sender@example.com>', 'To: graph@example.com', 'Sub
   'aGVsbG8=', '--test--', ''].join('\r\n')
 
 beforeAll(async () => {
-  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS.filter(({ name }) => name < '0042'))
+  // A stock 1.4 database already has mailbox categories and lifecycle, but lacks Graph.
+  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS.filter(({ name }) => name !== MICROSOFT_GRAPH_MIGRATION))
   await env.DB.prepare("INSERT INTO users(id,email,display_name,password_hash) VALUES('graph-owner','graph@example.com','Graph','test')").run()
   await env.DB.prepare(`INSERT INTO microsoft_imap_accounts(id,user_id,name,provided_email,normalized_email,auth_mode,client_id,refresh_token_cipher,created_at,updated_at)
     VALUES('legacy-ms','graph-owner','Legacy','legacy@example.com','legacy@example.com','oauth2','test','test',1,1)`).run()
   await env.DB.prepare("INSERT INTO microsoft_imap_folders(account_id,path,display_name,last_listed_at) VALUES('legacy-ms','INBOX','INBOX',1)").run()
   await env.DB.prepare(`INSERT INTO microsoft_imap_messages(id,account_id,folder_path,uid_validity,imap_uid,subject,received_at,created_at,updated_at)
     VALUES('legacy-message','legacy-ms','INBOX',42,7,'Keep me',1,1,1)`).run()
+  await ensureSchema(env.DB)
   await applyD1Migrations(env.DB, env.TEST_MIGRATIONS)
 })
 afterEach(() => vi.unstubAllGlobals())

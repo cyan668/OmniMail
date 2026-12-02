@@ -4,6 +4,8 @@ import {
   REQUIRED_MIGRATION,
   WRANGLER_MIGRATION_NAMES,
 } from './schema-migrations'
+import { DOMAIN_CLEANUP_MIGRATION } from './schema-migration-domain-cleanup'
+import { MICROSOFT_GRAPH_MIGRATION } from './schema-migration-microsoft-graph'
 
 const schemaChecks = new WeakMap<D1Database, Promise<void>>()
 
@@ -104,7 +106,11 @@ function recordMigration(db: D1Database, migration: string): D1PreparedStatement
 
 async function ensureRequiredMigrations(db: D1Database): Promise<void> {
   try {
-    if (await appliedMigration(db, REQUIRED_MIGRATION)) return
+    // 旧 dev 可能缺域名清理，原版 1.4 可能缺 Graph。按完整迁移名一次确认三个分支的历史。
+    const required = await db.prepare(
+      'SELECT COUNT(*) AS present FROM d1_migrations WHERE name IN (?, ?, ?)',
+    ).bind(REQUIRED_MIGRATION, DOMAIN_CLEANUP_MIGRATION, MICROSOFT_GRAPH_MIGRATION).first<{ present: number }>()
+    if (required?.present === 3) return
   } catch (error) {
     // 只有明确缺少迁移表才进入恢复；额度、权限和网络错误不能误当成需要建表。
     if (!(error instanceof Error) || !/no such table:\s*d1_migrations\b/i.test(error.message)) throw error
